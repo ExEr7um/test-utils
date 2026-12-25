@@ -6,16 +6,16 @@ import {
   sendMessageToCli as sendMessage,
   listenCliMessages as listenMessages,
   createVitestTestSummary,
-} from './interface'
+} from './interface.ts'
 import type {
   SendToCliMessage as SendMessage,
-  SendToHostMessage as RecieveMessage,
-} from './interface'
+  SendToHostMessage as ReceiveMessage,
+} from './interface.ts'
 
 import { distDir } from '#dirs'
 
 type Handlers = {
-  [K in keyof RecieveMessage]: ((payload: RecieveMessage[K]) => unknown)[]
+  [K in keyof ReceiveMessage]: ((payload: ReceiveMessage[K]) => unknown)[]
 } & {
   exited: ((payload: { exitCode: number }) => unknown)[]
 }

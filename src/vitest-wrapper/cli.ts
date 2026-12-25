@@ -4,11 +4,11 @@ import { getPort } from 'get-port-please'
 import {
   sendMessageToHost as sendMessage,
   listenHostMessages as listenMessages,
-} from './interface'
+} from './interface.ts'
 import type {
-  SendToCliMessage as RecieveMessage,
+  SendToCliMessage as ReceiveMessage,
   SendToHostMessage as SendMessage,
-} from './interface'
+} from './interface.ts'
 
 function createCustomReporter(onVitestInit: (ctx: Vitest) => unknown): Reporter {
   let ctx: Vitest = undefined!
@@ -18,8 +18,10 @@ function createCustomReporter(onVitestInit: (ctx: Vitest) => unknown): Reporter 
     const protocol = ctx.vite.config.server.https ? 'https:' : 'http:'
     const host = ctx.config.api.host || 'localhost'
     const port = ctx.config.api.port
+    const token = ctx.config.api.token
     const uiBase = ctx.config.uiBase
-    return `${protocol}//${host}:${port}${uiBase}`
+    const uiUrl = `${protocol}//${host}:${port}${uiBase}`
+    return token ? `${uiUrl}?token=${token}` : uiUrl
   }
 
   function toUpdatedResult(): SendMessage['updated'] {
@@ -68,7 +70,7 @@ async function main() {
   const {
     apiPorts,
     watchMode,
-  } = await new Promise<RecieveMessage['start']>((resolve) => {
+  } = await new Promise<ReceiveMessage['start']>((resolve) => {
     listenMessages(({ type, payload }) => {
       if (type === 'start') resolve(payload)
     })

@@ -1,12 +1,11 @@
 import { h, nextTick } from 'vue'
-import { cleanupAll, wrapperSuspended } from './utils/suspended'
-import type { WrapperSuspendedOptions, WrapperSuspendedResult } from './utils/suspended'
+import type { WrapperSuspendedOptions, WrapperSuspendedResult } from './utils/suspended.ts'
 
 import type { render } from '@testing-library/vue'
 
 type WrapperFn<C> = typeof render<C>
 type WrapperOptions<C> = WrapperSuspendedOptions<WrapperFn<C>>
-type WrapperResult<C> = WrapperSuspendedResult<WrapperFn<C>>
+type WrapperResult<C> = WrapperSuspendedResult<WrapperFn<C>, C>
 
 /**
  * `renderSuspended` allows you to mount any vue component within the Nuxt environment, allowing async setup and access to injections from your Nuxt plugins.
@@ -42,6 +41,8 @@ export async function renderSuspended<T>(
   component: T,
   options: WrapperOptions<T> = {},
 ): Promise<WrapperResult<T>> {
+  const { cleanupAll, wrapperSuspended } = await import('./utils/suspended.ts')
+
   const wrapperId = 'test-wrapper'
   const suspendedHelperName = 'RenderHelper'
   const clonedComponentName = 'RenderSuspendedComponent'

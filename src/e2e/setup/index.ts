@@ -1,12 +1,11 @@
-import { createTestContext, setTestContext } from '../context'
-import { buildFixture, loadFixture } from '../nuxt'
-import { startServer, stopServer } from '../server'
-import { createBrowser } from '../browser'
-import type { TestHooks, TestOptions } from '../types'
-import setupBun from './bun'
-import setupCucumber from './cucumber'
-import setupJest from './jest'
-import setupVitest from './vitest'
+import { createTestContext, setTestContext } from '../context.ts'
+import { setupClient, setupServer, teardownTest } from '../setup.ts'
+import { warnIfVitestNuxtEnv } from '../utils.ts'
+import type { TestHooks, TestOptions } from '../types.ts'
+import setupBun from './bun.ts'
+import setupCucumber from './cucumber.ts'
+import setupJest from './jest.ts'
+import setupVitest from './vitest.ts'
 
 export const setupMaps = {
   bun: setupBun,
@@ -27,41 +26,18 @@ export function createTest(options: Partial<TestOptions>): TestHooks {
   }
 
   const afterAll = async () => {
-    if (ctx.serverProcess) {
-      setTestContext(ctx)
-      await stopServer()
+    try {
+      await teardownTest(ctx)
+    }
+    finally {
       setTestContext(undefined)
     }
-    if (ctx.nuxt && ctx.nuxt.options.dev) {
-      await ctx.nuxt.close()
-    }
-    if (ctx.browser) {
-      await ctx.browser.close()
-    }
-    // clear side effects
-    await Promise.all(!ctx.teardown ? [] : ctx.teardown.map(fn => fn()))
   }
 
   const beforeAll = async () => {
-    if (ctx.options.fixture) {
-      await loadFixture()
-    }
-
-    if (ctx.options.build) {
-      await buildFixture()
-    }
-
-    if (ctx.options.server) {
-      await startServer(ctx.options.env)
-    }
-
-    if (ctx.options.waitFor) {
-      await (new Promise(resolve => setTimeout(resolve, ctx.options.waitFor)))
-    }
-
-    if (ctx.options.browser) {
-      await createBrowser()
-    }
+    setTestContext(ctx)
+    await setupServer(ctx)
+    await setupClient(ctx)
   }
 
   return {
@@ -74,10 +50,18 @@ export function createTest(options: Partial<TestOptions>): TestHooks {
   }
 }
 
+export function setupTestRunner(hooks: TestHooks) {
+  const setupFn = setupMaps[hooks.ctx.options.runner]
+  if (!setupFn) {
+    throw new Error(`No supported test runner specified or detected (supported: ${Object.keys(setupMaps).join(', ')})`)
+  }
+  return setupFn(hooks)
+}
+
 export async function setup(options: Partial<TestOptions> = {}) {
+  warnIfVitestNuxtEnv()
+
   const hooks = createTest(options)
 
-  const setupFn = setupMaps[hooks.ctx.options.runner]
-
-  await setupFn(hooks)
+  await setupTestRunner(hooks)
 }

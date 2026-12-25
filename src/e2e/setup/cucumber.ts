@@ -1,4 +1,4 @@
-import type { TestHooks } from '../types'
+import type { TestHooks } from '../types.ts'
 
 export default async function setupCucumber(hooks: TestHooks) {
   const { After, AfterAll, Before, BeforeAll } = await import('@cucumber/cucumber')
@@ -7,5 +7,5 @@ export default async function setupCucumber(hooks: TestHooks) {
   Before(hooks.beforeEach)
 
   After(hooks.afterEach)
-  AfterAll(hooks.afterAll)
+  AfterAll({ timeout: hooks.ctx.options.teardownTimeout }, hooks.afterAll)
 }

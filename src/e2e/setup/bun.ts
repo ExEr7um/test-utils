@@ -1,10 +1,9 @@
-import type { TestHooks } from '../types'
+import type { TestHooks } from '../types.ts'
 
 export default async function setupBun(hooks: TestHooks) {
   const bunTest = await import('bun:test')
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  hooks.ctx.mockFn = bunTest.mock as any
+  hooks.ctx.mockFn = bunTest.mock
 
   bunTest.beforeAll(hooks.beforeAll, hooks.ctx.options.setupTimeout)
   bunTest.beforeEach(hooks.beforeEach)

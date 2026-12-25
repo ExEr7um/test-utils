@@ -1,0 +1,25 @@
+{
+  "name": "example-app-vitest-co-location",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "nuxt build",
+    "dev": "nuxt dev",
+    "generate": "nuxt generate",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "nuxt": "^4.7.1"
+  },
+  "devDependencies": {
+    "@nuxt/test-utils": "latest",
+    "@vitest/browser-playwright": "5.1.2",
+    "@vue/test-utils": "2.6.0",
+    "happy-dom": "21.0.4",
+    "playwright-core": "1.65.2",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,11 +1,10 @@
 import { mount as wrapperFn } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
-import { cleanupAll, wrapperSuspended } from './utils/suspended'
-import type { WrapperSuspendedOptions, WrapperSuspendedResult } from './utils/suspended'
+import type { WrapperSuspendedOptions, WrapperSuspendedResult } from './utils/suspended.ts'
 
 type WrapperFn<C> = typeof wrapperFn<C>
 type WrapperOptions<C> = WrapperSuspendedOptions<WrapperFn<C>>
-type WrapperResult<C> = WrapperSuspendedResult<WrapperFn<C>>
+type WrapperResult<C> = WrapperSuspendedResult<WrapperFn<C>, C>
 
 /**
  * `mountSuspended` allows you to mount any vue component within the Nuxt environment, allowing async setup and access to injections from your Nuxt plugins. For example:
@@ -37,22 +36,41 @@ export async function mountSuspended<T>(
   component: T,
   options: WrapperOptions<T> = {},
 ): Promise<WrapperResult<T>> {
+  const { cleanupAll, patchWrapperSetProps, wrapperSuspended } = await import('./utils/suspended.ts')
+
   const suspendedHelperName = 'MountSuspendedHelper'
   const clonedComponentName = 'MountSuspendedComponent'
 
   cleanupAll()
 
-  const { wrapper, setProps } = await wrapperSuspended(component, options, {
+  const { wrapper, getProps, setProps } = await wrapperSuspended(component, options, {
     wrapperFn,
     suspendedHelperName,
     clonedComponentName,
   })
 
-  Object.assign(wrapper, { __setProps: setProps })
+  patchWrapperSetProps(wrapper, setProps)
+
+  // This can be removed once @vue/test-utils supports finding Vapor components from VDOM.
+  if (isVaporComponent(component)) {
+    return new Proxy(wrapper, {
+      get: (target, prop, receiver) => {
+        if (prop === 'props') return getProps
+        const value = Reflect.get(target, prop, receiver)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+  }
 
   const clonedComponent = wrapper.findComponent({ name: clonedComponentName })
 
-  return wrappedMountedWrapper(wrapper, clonedComponent)
+  return wrappedMountedWrapper<T>(wrapper, clonedComponent)
+}
+
+function isVaporComponent(component: unknown): boolean {
+  return component != null
+    && (typeof component === 'object' || typeof component === 'function')
+    && Reflect.get(component, '__vapor') === true
 }
 
 function wrappedMountedWrapper<T>(wrapper: WrapperResult<T>, component: VueWrapper) {

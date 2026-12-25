@@ -1,12 +1,9 @@
+import { createServer } from 'node:http'
+import streamConsumers from 'node:stream/consumers'
 import { registerEndpoint } from '@nuxt/test-utils/runtime'
-import { it, expect, describe, vi } from 'vitest'
+import { afterAll, beforeAll, it, expect, describe, vi } from 'vitest'
 
-import { readBody, getQuery } from 'h3-next'
-import type { H3Event } from 'h3-next'
-
-function getHeaders(event: H3Event) {
-  return Object.fromEntries(event.req.headers.entries())
-}
+import { readBody, getQuery, getRequestHeaders, getRequestHeader } from 'nuxt/server'
 
 describe('registerEndpoint tests', () => {
   it('works with h3 v2 syntax', async () => {
@@ -25,7 +22,7 @@ describe('registerEndpoint tests', () => {
       title: 'mocked',
     }))
     expect(
-      await $fetch<unknown>('/with-query', { query: { test: true } }),
+      await $fetch('/with-query', { query: { test: true } }),
     ).toMatchObject({
       title: 'mocked',
     })
@@ -33,16 +30,16 @@ describe('registerEndpoint tests', () => {
 
   it('can override and remove request mocks', async () => {
     const unsubFirst = registerEndpoint('/overrides', () => ({ title: 'first' }))
-    expect(await $fetch<unknown>('/overrides')).toStrictEqual({ title: 'first' })
+    expect(await $fetch('/overrides')).toStrictEqual({ title: 'first' })
 
     const unsubSecond = registerEndpoint('/overrides', () => ({ title: 'second' }))
-    expect(await $fetch<unknown>('/overrides')).toStrictEqual({ title: 'second' })
+    expect(await $fetch('/overrides')).toStrictEqual({ title: 'second' })
 
     unsubSecond()
-    expect(await $fetch<unknown>('/overrides')).toStrictEqual({ title: 'first' })
+    expect(await $fetch('/overrides')).toStrictEqual({ title: 'first' })
 
     unsubFirst()
-    await expect($fetch<unknown>('/overrides')).rejects.toMatchObject({ status: 404 })
+    await expect($fetch('/overrides')).rejects.toMatchObject({ status: 404 })
   })
 
   it('can mock fetch requests with explicit methods', async () => {
@@ -54,10 +51,10 @@ describe('registerEndpoint tests', () => {
       method: 'GET',
       handler: () => ({ method: 'GET' }),
     })
-    expect(await $fetch<unknown>('/method', { method: 'POST' })).toMatchObject({
+    expect(await $fetch('/method', { method: 'POST' })).toMatchObject({
       method: 'POST',
     })
-    expect(await $fetch<unknown>('/method')).toMatchObject({ method: 'GET' })
+    expect(await $fetch('/method')).toMatchObject({ method: 'GET' })
   })
 
   it('can mock native fetch requests', async () => {
@@ -92,12 +89,12 @@ describe('registerEndpoint tests', () => {
       handler: async (event) => {
         return {
           body: await readBody(event),
-          headers: getHeaders(event),
+          headers: getRequestHeaders(event),
         }
       },
     })
 
-    expect(await $fetch<unknown>('/with-data', {
+    expect(await $fetch('/with-data', {
       method: 'POST',
       body: { data: 'data' },
       headers: { 'x-test': 'test' },
@@ -116,6 +113,92 @@ describe('registerEndpoint tests', () => {
     })
   })
 
+  it('can check instanceof Fetch API globals', async () => {
+    registerEndpoint('/test-instanceof', () => '')
+
+    expect(new Request('').headers instanceof Headers).toBe(true)
+    expect(new Response().headers instanceof Headers).toBe(true)
+    expect({} instanceof Headers).toBe(false)
+
+    expect(new Request('') instanceof Request).toBe(true)
+    expect({} instanceof Request).toBe(false)
+
+    let headers!: Headers
+    await $fetch('/test-instanceof', {
+      onRequest({ options }) {
+        headers = options.headers
+      },
+    })
+
+    expect(headers instanceof Headers).toBe(true)
+  })
+
+  it('can fetch with Headers instance', async () => {
+    registerEndpoint('/with-headers', {
+      handler: async event => getRequestHeaders(event),
+    })
+
+    registerEndpoint('/with-headers-and-body', {
+      handler: async event => ({
+        headers: getRequestHeaders(event),
+        body: await readBody(event),
+      }),
+    })
+
+    expect(await $fetch('/with-headers', {
+      headers: new Headers([['x-test', 'test']]),
+    })).toMatchObject({ 'x-test': 'test' })
+
+    expect(await fetch('/with-headers', {
+      headers: new Headers([['x-test', 'test']]),
+    }).then(r => r.json())).toMatchObject({ 'x-test': 'test' })
+
+    expect(await $fetch('/with-headers-and-body', {
+      method: 'post',
+      headers: new Headers([['x-test', 'test']]),
+      body: { a: 1 },
+    })).toMatchObject({
+      body: { a: 1 },
+      headers: { 'x-test': 'test', 'content-type': 'application/json' },
+    })
+
+    expect(await fetch('/with-headers-and-body', {
+      method: 'post',
+      headers: new Headers([['x-test', 'test'], ['content-type', 'application/json']]),
+      body: JSON.stringify({ a: 1 }),
+    }).then(r => r.json())).toMatchObject({
+      body: { a: 1 },
+      headers: { 'x-test': 'test', 'content-type': 'application/json' },
+    })
+
+    expect(await $fetch.create({
+      headers: new Headers({ 'x-test1': 'test1' }),
+    })('/with-headers', {
+      headers: new Headers({ 'x-test2': 'test2' }),
+    })).toMatchObject({ 'x-test1': 'test1', 'x-test2': 'test2' })
+
+    expect(await $fetch.create({
+      headers: { 'x-test1': 'test1' },
+    })('/with-headers', {
+      headers: new Headers({ 'x-test2': 'test2' }),
+    })).toMatchObject({ 'x-test1': 'test1', 'x-test2': 'test2' })
+
+    expect(await $fetch.create({
+      headers: new Headers({ 'x-test1': 'test1' }),
+    })('/with-headers', {
+      headers: { 'x-test2': 'test2' },
+    })).toMatchObject({ 'x-test1': 'test1', 'x-test2': 'test2' })
+
+    expect(await $fetch.create({
+      onRequest({ options }) {
+        options.headers.append('x-test1', 'test1')
+        options.headers.append('x-test2', 'default')
+      },
+    })('/with-headers', {
+      headers: { 'x-test2': 'test2' },
+    })).toMatchObject({ 'x-test1': 'test1', 'x-test2': 'test2, default' })
+  })
+
   it('can mock fetch requests with query', async () => {
     registerEndpoint('/with-data', {
       method: 'GET',
@@ -126,21 +209,21 @@ describe('registerEndpoint tests', () => {
       },
     })
 
-    expect(await $fetch<unknown>('/with-data', { query: { q: 1 } })).toMatchObject({ query: { q: '1' } })
+    expect(await $fetch('/with-data', { query: { q: 1 } })).toMatchObject({ query: { q: '1' } })
     expect(await fetch('/with-data?q=1').then(res => res.json())).toMatchObject({ query: { q: '1' } })
   })
 
   it('can mock fetch requests with url including query param', async () => {
     registerEndpoint('/with-url-including-query-param/1?q=1', () => 'ok')
 
-    expect(await $fetch<unknown>('/with-url-including-query-param/1?q=1')).toBe('ok')
+    expect(await $fetch('/with-url-including-query-param/1?q=1')).toBe('ok')
     expect(await fetch('/with-url-including-query-param/1?q=1').then(res => res.text())).toBe('ok')
   })
 
   it('fails when query params do not match', async () => {
     registerEndpoint('/with-url-including-query-param/2?q=2', () => 'ok')
 
-    await expect($fetch<unknown>('/with-url-including-query-param/2?q=3')).rejects.toMatchObject({ status: 404 })
+    await expect($fetch('/with-url-including-query-param/2?q=3')).rejects.toMatchObject({ status: 404 })
     expect(await fetch('/with-url-including-query-param/2?q=3').then(r => r.status)).toBe(404)
   })
 
@@ -160,11 +243,170 @@ describe('registerEndpoint tests', () => {
 
     const request = new Request('/with-request?q=1', { headers: { 'content-type': 'application/json' } })
 
-    expect(await $fetch<unknown>(request)).toMatchObject({ title: 'with-request', data: { q: '1' } })
+    expect(await $fetch(request)).toMatchObject({ title: 'with-request', data: { q: '1' } })
     expect(await fetch(request).then(res => res.json())).toMatchObject({ title: 'with-request', data: { q: '1' } })
 
-    expect(await $fetch<unknown>(request, { method: 'POST', body: [1] })).toMatchObject({ title: 'with-request', data: [1] })
+    expect(await $fetch(request, { method: 'POST', body: [1] })).toMatchObject({ title: 'with-request', data: [1] })
     expect(await fetch(request, { method: 'POST', body: '[1]' }).then(res => res.json())).toMatchObject({ title: 'with-request', data: [1] })
+
+    expect(await fetch(new Request('/with-request', {
+      method: 'POST',
+      body: '[1]',
+      headers: { 'content-type': 'application/json' },
+    })).then(res => res.json())).toMatchObject({ title: 'with-request', data: [1] })
+  })
+
+  describe('unregistered endpoints with Request', () => {
+    let server: ReturnType<typeof createServer>
+    let url: string
+
+    beforeAll(async () => {
+      server = createServer(async (req, res) => {
+        res.setHeader('content-type', 'application/json')
+        res.end(JSON.stringify({
+          method: req.method,
+          header: req.headers['x-custom'],
+          body: req.method === 'POST' ? await streamConsumers.json(req) : null,
+        }))
+      })
+      await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+      const { port } = server.address() as { port: number }
+      url = `http://127.0.0.1:${port}/unregistered`
+    })
+
+    afterAll(async () => {
+      server.closeAllConnections()
+      await new Promise<void>(resolve => server.close(() => resolve()))
+    })
+
+    it('can pass GET Request to native fetch', async () => {
+      expect(await fetch(new Request(url, {
+        headers: { 'x-custom': 'get-val' },
+      })).then(res => res.json())).toEqual({
+        method: 'GET',
+        header: 'get-val',
+        body: null,
+      })
+    })
+
+    it('can pass POST Request with body to native fetch', async () => {
+      expect(await fetch(new Request(url, {
+        method: 'POST',
+        headers: { 'x-custom': 'post-val', 'content-type': 'application/json' },
+        body: JSON.stringify({ hello: 'world' }),
+      })).then(res => res.json())).toEqual({
+        method: 'POST',
+        header: 'post-val',
+        body: { hello: 'world' },
+      })
+    })
+
+    it('can abort Request passed to native fetch', async () => {
+      const controller = new AbortController()
+      controller.abort()
+      await expect(fetch(new Request(url, { signal: controller.signal }))).rejects.toThrow(/aborted/i)
+    })
+  })
+
+  it('resolves relative URLs of Request against the current location', () => {
+    const originalUrl = location.href
+    try {
+      history.pushState({}, '', '/a/b')
+
+      expect(new Request('/foo').url).toBe('http://localhost:3000/foo')
+      expect(new Request('foo').url).toBe('http://localhost:3000/a/foo')
+      expect(new Request('./foo?q=1').url).toBe('http://localhost:3000/a/foo?q=1')
+      expect(new Request('http://example.com/foo').url).toBe('http://example.com/foo')
+    }
+    finally {
+      history.pushState({}, '', originalUrl)
+    }
+  })
+
+  it('can mock fetch requests with FormData', async () => {
+    registerEndpoint('/with-form-data', {
+      method: 'POST',
+      handler: event => event.req.formData().then(form => [...form.entries()]),
+    })
+
+    const createBody = () => {
+      const form = new FormData()
+      form.append('Name', 'Nuxt')
+      form.append('Message', 'Hello')
+      return form
+    }
+    const expected = [['Name', 'Nuxt'], ['Message', 'Hello']]
+
+    expect(await $fetch('/with-form-data', { method: 'post', body: createBody() })).toEqual(expected)
+    expect(await fetch('/with-form-data', { method: 'post', body: createBody() }).then(res => res.json())).toEqual(expected)
+  })
+
+  it('can mock fetch requests with Blob', async () => {
+    registerEndpoint('/with-blob-data', {
+      method: 'POST',
+      handler: async (event) => {
+        const body = await event.req.text()
+        return { body, contentType: getRequestHeader(event, 'content-type') }
+      },
+    })
+
+    const createBody = () => {
+      return new Blob([Buffer.from('this is blob', 'utf8')], { type: 'text/plain' })
+    }
+    const expected = { body: 'this is blob', contentType: 'text/plain' }
+
+    expect(await $fetch('/with-blob-data', { method: 'post', body: createBody() })).toEqual(expected)
+    expect(await fetch('/with-blob-data', { method: 'post', body: createBody() }).then(res => res.json())).toEqual(expected)
+  })
+
+  it('can mock fetch requests with File', async () => {
+    registerEndpoint('/with-file-data', {
+      method: 'POST',
+      handler: async (event) => {
+        const body = await event.req.text()
+        return { body, contentType: getRequestHeader(event, 'content-type') }
+      },
+    })
+
+    const createBody = () => {
+      return new File([Buffer.from('this is file', 'utf8')], 'hello1.txt', { type: 'text/plain' })
+    }
+    const expected = { body: 'this is file', contentType: 'text/plain' }
+
+    expect(await $fetch('/with-file-data', { method: 'post', body: createBody() })).toEqual(expected)
+    expect(await fetch('/with-file-data', { method: 'post', body: createBody() }).then(res => res.json())).toEqual(expected)
+  })
+
+  it('can mock fetch requests with FormData with files', async () => {
+    registerEndpoint('/with-form-data-with-file', {
+      method: 'POST',
+      handler: async (event) => {
+        const result = [] as Record<string, unknown>[]
+        for (const [name, val] of await event.req.formData()) {
+          result.push(val instanceof Blob
+            ? { name, type: val.type, filename: val.name, data: await val.text() }
+            : { name, data: val })
+        }
+        return result
+      },
+    })
+
+    const createBody = () => {
+      const form = new FormData()
+      form.append('meta', 'this is meta data')
+      form.append('file', new File([Buffer.from('this is file 1', 'utf8')], 'hello1.txt', { type: 'text/plain' }))
+      form.append('file', new File([Buffer.from('this is file 2', 'utf8')], 'hello2.txt', { type: 'text/plain' }))
+      return form
+    }
+
+    const expected = [
+      { name: 'meta', data: 'this is meta data' },
+      { name: 'file', type: 'text/plain', filename: 'hello1.txt', data: 'this is file 1' },
+      { name: 'file', type: 'text/plain', filename: 'hello2.txt', data: 'this is file 2' },
+    ]
+
+    expect(await $fetch('/with-form-data-with-file', { method: 'post', body: createBody() })).toMatchObject(expected)
+    expect(await fetch('/with-form-data-with-file', { method: 'post', body: createBody() }).then(r => r.json())).toMatchObject(expected)
   })
 
   it('can mock fetch requests with URL', async () => {
@@ -182,11 +424,11 @@ describe('registerEndpoint tests', () => {
   it('can mock fetch requests with fetch.create', async () => {
     registerEndpoint('/fetch-create/1', event => ({
       title: 'title from mocked api1',
-      headers: getHeaders(event),
+      headers: getRequestHeaders(event),
     }))
     registerEndpoint('/fetch-create/2', event => ({
       title: 'title from mocked api2',
-      headers: getHeaders(event),
+      headers: getRequestHeaders(event),
     }))
     registerEndpoint('/fetch-create/error', () =>
       new Response(undefined, { status: 500, statusText: 'Mock Server Error' }),
@@ -209,18 +451,18 @@ describe('registerEndpoint tests', () => {
       },
     })
 
-    expect(await fetch<unknown>('/1')).toMatchObject({
+    expect(await fetch('/1')).toMatchObject({
       title: 'title from mocked api1',
       headers: { authorization: 'Bearer <access_token>' },
     })
 
-    expect(await fetch<unknown>('/2')).toMatchObject({
+    expect(await fetch('/2')).toMatchObject({
       title: 'title from mocked api2',
       headers: { authorization: 'Bearer <access_token>' },
     })
 
-    await expect(fetch<unknown>('/error')).rejects.toMatchObject({ status: 500, statusText: 'Mock Server Error' })
-    await expect(fetch<unknown>('/error', { baseURL: '"INVALID"' })).rejects.toThrow()
+    await expect(fetch('/error')).rejects.toMatchObject({ status: 500, statusText: 'Mock Server Error' })
+    await expect(fetch('/error', { baseURL: '"INVALID"' })).rejects.toThrow()
 
     expect(onRequest).toHaveBeenCalledTimes(4)
     expect(onResponse).toHaveBeenCalledTimes(3)
@@ -235,30 +477,43 @@ describe('registerEndpoint tests', () => {
     registerEndpoint('/with-once-options?q=2', { handler: () => '4', once: true })
     registerEndpoint('/with-once-options?q=2', { handler: () => '5', once: true })
 
-    expect(await $fetch<unknown>('/with-once-options?q=1')).toBe('1')
-    expect(await $fetch<unknown>('/with-once-options?q=1')).toBe('2')
-    await expect($fetch<unknown>('/with-once-options?q=1')).rejects.toMatchObject({ status: 404 })
-    expect(await $fetch<unknown>('/with-once-options?q=2')).toBe('5')
-    expect(await $fetch<unknown>('/with-once-options?q=2')).toBe('4')
-    expect(await $fetch<unknown>('/with-once-options?q=2')).toBe('3')
-    await expect($fetch<unknown>('/with-once-options?q=2')).rejects.toMatchObject({ status: 404 })
+    expect(await $fetch('/with-once-options?q=1')).toBe('1')
+    expect(await $fetch('/with-once-options?q=1')).toBe('2')
+    await expect($fetch('/with-once-options?q=1')).rejects.toMatchObject({ status: 404 })
+    expect(await $fetch('/with-once-options?q=2')).toBe('5')
+    expect(await $fetch('/with-once-options?q=2')).toBe('4')
+    expect(await $fetch('/with-once-options?q=2')).toBe('3')
+    await expect($fetch('/with-once-options?q=2')).rejects.toMatchObject({ status: 404 })
   })
 
   it('endpoint priority 1', async () => {
     registerEndpoint('/endpoint/priority/1?q=1', { handler: () => '1' })
     registerEndpoint('/endpoint/priority/1', { handler: () => '2' })
 
-    expect(await $fetch<unknown>('/endpoint/priority/1')).toBe('2')
-    expect(await $fetch<unknown>('/endpoint/priority/1?q=1')).toBe('1')
-    expect(await $fetch<unknown>('/endpoint/priority/1?q=1')).toBe('1')
+    expect(await $fetch('/endpoint/priority/1')).toBe('2')
+    expect(await $fetch('/endpoint/priority/1?q=1')).toBe('1')
+    expect(await $fetch('/endpoint/priority/1?q=1')).toBe('1')
   })
 
   it('endpoint priority 2', async () => {
     registerEndpoint('/endpoint/priority/2', { handler: () => '1' })
     registerEndpoint('/endpoint/priority/2?q=1', { handler: () => '2' })
 
-    expect(await $fetch<unknown>('/endpoint/priority/2')).toBe('1')
-    expect(await $fetch<unknown>('/endpoint/priority/2?q=1')).toBe('1')
-    expect(await $fetch<unknown>('/endpoint/priority/2?q=1')).toBe('1')
+    expect(await $fetch('/endpoint/priority/2')).toBe('1')
+    expect(await $fetch('/endpoint/priority/2?q=1')).toBe('1')
+    expect(await $fetch('/endpoint/priority/2?q=1')).toBe('1')
+  })
+
+  it('delegates $fetch calls to the current window.fetch reference', async ({ onTestFinished }) => {
+    const spy = vi.spyOn(window, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ mocked: true }), {
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    onTestFinished(() => spy.mockRestore())
+
+    expect(window).toBe(globalThis)
+    expect(await $fetch('/spied-fetch')).toEqual({ mocked: true })
+    expect(spy).toHaveBeenCalledTimes(1)
   })
 })

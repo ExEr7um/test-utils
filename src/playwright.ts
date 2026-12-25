@@ -1,11 +1,22 @@
 import defu from 'defu'
 import { test as base } from '@playwright/test'
 import type { Page, Response } from 'playwright-core'
-import { isWindows } from 'std-env'
-import type { GotoOptions, TestOptions as SetupOptions, TestHooks } from './e2e'
-import { createTest, url, waitForHydration } from './e2e'
+import type { GotoOptions, SetupTestAppOptions, TestOptions as SetupOptions, TestHooks } from './e2e.ts'
+import { createTest, setupTestApp as _setupTestApp, url, waitForHydration } from './e2e.ts'
+import { getTestAppContext } from './e2e/app/context.ts'
+import { runWithTeardown } from './e2e/utils.ts'
 
-const FIXTURE_TIMEOUT = isWindows ? 120_000 : 60_000
+// Playwright fixture options must be static, so they cannot read the resolved
+// `setupTimeout`. This is only a backstop: the fixture below races its own
+// `setupTimeout` deadline, which is what consumers actually configure. It has to
+// stay above any plausible `setupTimeout` so Playwright never aborts us first,
+// because Playwright skips fixture teardown when a fixture times out (which would
+// orphan the dev server).
+const FIXTURE_TIMEOUT_BACKSTOP = 30 * 60_000
+
+// How long to wait for an abandoned `beforeAll` to settle before giving up on
+// cleaning up whatever it spawned.
+const ABANDONED_SETUP_GRACE = 30_000
 
 export type ConfigOptions = {
   nuxt: Partial<SetupOptions> | undefined
@@ -43,11 +54,23 @@ export const test = base.extend<TestOptions, WorkerOptions & ConfigOptions>({
   defaults: [{ nuxt: undefined }, { option: true, scope: 'worker' }],
   _nuxtHooks: [
     async ({ nuxt, defaults }, use) => {
-      const hooks = createTest(defu(nuxt || {}, defaults.nuxt || {}))
-      await hooks.beforeAll()
+      const hooks = createTest(resolveNuxtOptions(nuxt, defaults))
+      const { setupTimeout } = hooks.ctx.options
+
+      const timedOut = await runWithTeardown(hooks.beforeAll, {
+        timeout: setupTimeout,
+        teardownTimeout: ABANDONED_SETUP_GRACE,
+        teardown: hooks.afterAll,
+      })
+
+      if (timedOut) {
+        const logs = hooks.ctx.serverLogs.slice(-50).join('\n')
+        throw new Error(`Nuxt test setup timed out after ${setupTimeout}ms. Increase \`setupTimeout\` in your \`nuxt\` fixture options if this is expected.${logs ? `\n\nServer output:\n${logs}` : ''}`)
+      }
+
       await use(hooks)
       await hooks.afterAll()
-    }, { scope: 'worker', timeout: FIXTURE_TIMEOUT },
+    }, { scope: 'worker', timeout: FIXTURE_TIMEOUT_BACKSTOP },
   ],
   baseURL: async ({ _nuxtHooks }, use) => {
     _nuxtHooks.beforeEach()
@@ -67,4 +90,59 @@ export const test = base.extend<TestOptions, WorkerOptions & ConfigOptions>({
   },
 })
 
+/**
+ * Sets up a Nuxt app in global setup to be shared across Playwright tests.
+ * Call this once per process.
+ *
+ * @param options - options for setting up the shared test app.
+ * @returns teardown function
+ * @example
+ * ```ts
+ * // global-setup.ts
+ * import { setupTestApp } from '@nuxt/test-utils/playwright'
+ *
+ * export default async () => {
+ *   const teardown = await setupTestApp()
+ *   return teardown
+ * }
+ * ```
+ */
+export function setupTestApp(options: Omit<SetupTestAppOptions, 'browserOptions' | 'runner'> = {}) {
+  return _setupTestApp(options)
+}
+
 export { expect } from '@playwright/test'
+
+function resolveNuxtOptions(
+  nuxt: ConfigOptions['nuxt'],
+  defaults: ConfigOptions['defaults'],
+): Partial<SetupOptions> {
+  const resolved = defu(nuxt || {}, defaults?.nuxt || {})
+  if (resolved.host) {
+    return resolved
+  }
+
+  const appContext = getTestAppContext()
+  if (!appContext || !appContext.url) {
+    return resolved
+  }
+
+  const { browser, browserOptions, setupTimeout, teardownTimeout, ...ignored } = resolved
+
+  if (Object.keys(ignored).length) {
+    console.warn(
+      '[@nuxt/test-utils] These options cannot be passed to the `setupTestApp()` server and will be ignored: '
+      + Object.keys(ignored).map(key => `\`${key}\``).join(', '),
+    )
+  }
+
+  return defu(
+    { browser, browserOptions, setupTimeout, teardownTimeout },
+    {
+      ...appContext.options,
+      host: appContext.url,
+      // server is already started so skip fixture
+      fixture: '',
+    },
+  ) as Partial<SetupOptions>
+}

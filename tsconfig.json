@@ -1,7 +1,9 @@
 {
   "extends": "./.nuxt/tsconfig.json",
   "compilerOptions": {
-    "moduleResolution": "Bundler"
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "stripInternal": true,
   },
   "exclude": [
     "config.d.ts",
@@ -13,5 +15,6 @@
     "vitest-environment.d.ts",
     "dist/**",
     "examples/*",
+    "test/fixtures/**"
   ]
 }

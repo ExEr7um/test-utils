@@ -3,7 +3,8 @@ import { test, expect } from 'vitest'
 import { createVitest } from 'vitest/node'
 
 test('it should include nuxt spec files', { timeout: 30000 }, async ({ onTestFinished }) => {
-  const vitest = await createVitest('test', {
+  const vitest = await createVitest({
+    mode: 'test',
     config: fileURLToPath(new URL('../vitest.config.ts', import.meta.url)),
     dir: fileURLToPath(new URL('../', import.meta.url)),
     filesOnly: true,
@@ -19,6 +20,6 @@ test('it should include nuxt spec files', { timeout: 30000 }, async ({ onTestFin
   const nuxtSpecFiles = testFiles.filter(file => file.project.name === 'nuxt')
   const regularSpecFiles = testFiles.filter(file => file.project.name === 'node')
 
-  expect(nuxtSpecFiles.length).toEqual(26)
-  expect(regularSpecFiles.length).toEqual(2)
+  expect(nuxtSpecFiles.length).toEqual(35)
+  expect(regularSpecFiles.length).toEqual(3)
 })

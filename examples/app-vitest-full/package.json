@@ -8,7 +8,7 @@
     "dev:prepare": "nuxt prepare",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
-    "test:dev": "nuxt dev --no-fork",
+    "test:dev": "START_ON_BOOT=1 nuxt dev --no-fork",
     "test:unit": "vitest",
     "test:types": "nuxt prepare && vue-tsc --noEmit",
     "test:jsdom": "VITEST_DOM_ENV=jsdom pnpm test:unit --run",
@@ -18,16 +18,17 @@
   "devDependencies": {
     "@nuxt/test-utils": "latest",
     "@testing-library/vue": "8.1.0",
-    "@vitest/ui": "4.1.2",
-    "happy-dom": "20.8.9",
-    "jsdom": "29.0.2",
-    "listhen": "1.9.1",
-    "nuxt": "4.4.2",
-    "typescript": "6.0.2",
-    "vitest": "4.1.2",
-    "vue-tsc": "3.2.6"
+    "@vitest/ui": "5.1.2",
+    "happy-dom": "21.0.4",
+    "jsdom": "30.1.3",
+    "listhen": "1.10.1",
+    "nuxt": "4.7.1",
+    "typescript": "6.0.3",
+    "verkit": "0.5.0",
+    "vitest": "5.1.2",
+    "vue-tsc": "3.4.1"
   },
   "dependencies": {
-    "idb-keyval": "^6.2.2"
+    "idb-keyval": "^6.3.0"
   }
 }

@@ -72,3 +72,10 @@ fixtures-temp
 .pnpm-store
 
 .nuxtrc
+
+# Vitest
+.vitest
+examples/**/__screenshots__/**/*
+examples/**/__traces__/**/*
+examples/**/.vitest-reports
+examples/**/.vitest-attachments

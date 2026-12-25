@@ -1,8 +1,9 @@
 import { existsSync, promises as fsp } from 'node:fs'
 import { resolve } from 'node:path'
 import { defu } from 'defu'
-import { useTestContext } from './context'
-import { loadKit } from '../utils'
+import { useTestContext } from './context.ts'
+import { loadKit } from '../utils.ts'
+import type { TestContext } from './types.ts'
 
 const isNuxtApp = (dir: string) => {
   return existsSync(dir) && (
@@ -18,9 +19,7 @@ const isNuxtApp = (dir: string) => {
   )
 }
 
-const resolveRootDir = () => {
-  const { options } = useTestContext()
-
+const resolveRootDir = ({ options }: TestContext) => {
   const dirs = [
     options.rootDir,
     resolve(options.testDir, options.fixture),
@@ -36,16 +35,15 @@ const resolveRootDir = () => {
   throw new Error('Invalid nuxt app. (Please explicitly set `options.rootDir` pointing to a valid nuxt app)')
 }
 
-export async function loadFixture() {
-  const ctx = useTestContext()
+export async function loadFixtureForContext(ctx: TestContext) {
+  ctx.options.rootDir = resolveRootDir(ctx)
 
-  ctx.options.rootDir = resolveRootDir()
-
+  const randomId = Math.random().toString(36).slice(2, 8)
+  const buildDir = ctx.options.buildDir || resolve(ctx.options.rootDir, '.nuxt', 'test', randomId)
+  ctx.options.nuxtConfig = defu(ctx.options.nuxtConfig, { buildDir })
+  ctx.options.nuxtConfig.typesDir ??= ctx.options.nuxtConfig.buildDir
   if (!ctx.options.dev) {
-    const randomId = Math.random().toString(36).slice(2, 8)
-    const buildDir = ctx.options.buildDir || resolve(ctx.options.rootDir, '.nuxt', 'test', randomId)
     ctx.options.nuxtConfig = defu(ctx.options.nuxtConfig, {
-      buildDir,
       nitro: {
         output: {
           dir: resolve(buildDir, 'output'),
@@ -56,17 +54,22 @@ export async function loadFixture() {
 
   // TODO: share Nuxt instance with running Nuxt if possible
   if (ctx.options.build) {
-    const { loadNuxt } = await loadKit(ctx.options.rootDir)
+    // avoid creating / deleting build dirs that already exist - avoids misconfiguration deletes
+    const buildDir = resolve(ctx.options.rootDir, ctx.options.nuxtConfig.buildDir!)
+    const buildDirExists = existsSync(buildDir)
+    const { loadNuxt, logger } = await loadKit(ctx.options.rootDir)
     ctx.nuxt = await loadNuxt({
       cwd: ctx.options.rootDir,
       dev: ctx.options.dev,
+      envName: ctx.options.envName,
       overrides: ctx.options.nuxtConfig,
       configFile: ctx.options.configFile,
+    }).finally(() => {
+      logger.restoreAll()
     })
 
-    const buildDir = ctx.nuxt.options.buildDir
-    // avoid creating / deleting build dirs that already exist - avoids misconfiguration deletes
-    if (!existsSync(buildDir)) {
+    const resolvedBuildDir = resolve(ctx.options.rootDir, ctx.nuxt.options.buildDir)
+    if (!buildDirExists && buildDir === resolvedBuildDir) {
       await fsp.mkdir(buildDir, { recursive: true })
       ctx.teardown = ctx.teardown || []
       ctx.teardown.push(() => fsp.rm(buildDir, { recursive: true, force: true }))
@@ -74,13 +77,22 @@ export async function loadFixture() {
   }
 }
 
-export async function buildFixture() {
-  const ctx = useTestContext()
+export async function loadFixture() {
+  return loadFixtureForContext(useTestContext())
+}
+
+export async function buildFixtureForContext(ctx: TestContext) {
   const { buildNuxt, logger } = await loadKit(ctx.options.rootDir)
 
   // Hide build info for test
   const prevLevel = logger.level
   logger.level = ctx.options.logLevel
-  await buildNuxt(ctx.nuxt!)
-  logger.level = prevLevel
+  await buildNuxt(ctx.nuxt!).finally(() => {
+    logger.level = prevLevel
+    logger.restoreAll()
+  })
+}
+
+export async function buildFixture() {
+  return buildFixtureForContext(useTestContext())
 }

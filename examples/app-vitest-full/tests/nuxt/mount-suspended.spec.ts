@@ -1,15 +1,16 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
-import { satisfies } from 'semver'
+import { satisfies } from 'verkit/range'
 import { version as nuxtVersion } from 'nuxt/package.json'
 
 import type { VueWrapper } from '@vue/test-utils'
-import { mount } from '@vue/test-utils'
+import { config, mount } from '@vue/test-utils'
 import App from '~/app.vue'
 import OptionsComponent from '~/components/OptionsComponent.vue'
 import WrapperTests from '~/components/WrapperTests.vue'
 import LinkTests from '~/components/LinkTests.vue'
+import NuxtLinkWithIsActive from '~/components/NuxtLinkWithIsActive.vue'
 
 import ExportDefaultComponent from '~/components/ExportDefaultComponent.vue'
 import ExportDefineComponent from '~/components/ExportDefineComponent.vue'
@@ -29,7 +30,7 @@ import ComponentWithCssVar from '~/components/ComponentWithCssVar.vue'
 import ComponentWithPluginProvidedValue from '~/components/ComponentWithPluginProvidedValue.vue'
 import GenericStateComponent from '~/components/GenericStateComponent.vue'
 
-import { BoundAttrs } from '#components'
+import { BoundAttrs, TestTeleport, CustomRandom } from '#components'
 import DirectiveComponent from '~/components/DirectiveComponent.vue'
 import CustomComponent from '~/components/CustomComponent.vue'
 import WrapperElement from '~/components/WrapperElement.vue'
@@ -542,6 +543,45 @@ it('renders links correctly', async () => {
   expect(component.html()).toMatchInlineSnapshot(`"<div><a href="/test"> Link with string to prop </a><a href="/test"> Link with object to prop </a></div>"`)
 })
 
+it('receives correct isActive and isExactActive values in custom slot', async () => {
+  const component = await mountSuspended(NuxtLinkWithIsActive, {
+    route: '/about',
+  })
+
+  const aboutLink = component.find('a[href="/about"]')
+  expect(aboutLink.classes()).toContain('active')
+  expect(aboutLink.attributes('data-is-active')).toBe('true')
+  expect(aboutLink.attributes('data-is-exact-active')).toBe('true')
+})
+
+it('does not apply isActive when route does not match', async () => {
+  const component = await mountSuspended(NuxtLinkWithIsActive, {
+    route: '/',
+  })
+
+  const aboutLink = component.find('a[href="/about"]')
+  expect(aboutLink.classes()).not.toContain('active')
+  expect(aboutLink.attributes('data-is-active')).toBe('false')
+  expect(aboutLink.attributes('data-is-exact-active')).toBe('false')
+})
+
+it('keeps parent link active without exact match on nested routes', async () => {
+  const component = await mountSuspended(NuxtLinkWithIsActive, {
+    route: '/about/team',
+  })
+
+  const aboutLink = component.find('a[href="/about"]')
+  const teamLink = component.find('a[href="/about/team"]')
+
+  expect(aboutLink.classes()).toContain('active')
+  expect(aboutLink.attributes('data-is-active')).toBe('true')
+  expect(aboutLink.attributes('data-is-exact-active')).toBe('false')
+
+  expect(teamLink.classes()).toContain('active')
+  expect(teamLink.attributes('data-is-active')).toBe('true')
+  expect(teamLink.attributes('data-is-exact-active')).toBe('true')
+})
+
 it('element should be changed', async () => {
   const component = await mountSuspended(WrapperElement, { props: { as: 'div' } })
 
@@ -552,17 +592,27 @@ it('element should be changed', async () => {
   expect(component.element.tagName).toBe('SPAN')
 })
 
-describe('composable state isolation', () => {
-  const { useCounterMock } = vi.hoisted(() => {
-    return {
-      useCounterMock: vi.fn(() => {
-        return {
-          isPositive: (): boolean => false,
-        }
-      }),
-    }
-  })
+it('teleport should work', async () => {
+  expect(document.getElementById('teleport-title')).toBeFalsy()
 
+  const wrapper = await mountSuspended(TestTeleport)
+  expect(document.getElementById('teleport-title')).toBeTruthy()
+
+  wrapper.unmount()
+  expect(document.getElementById('teleport-title')).toBeFalsy()
+})
+
+const { useCounterMock } = vi.hoisted(() => {
+  return {
+    useCounterMock: vi.fn(() => {
+      return {
+        isPositive: (): boolean => false,
+      }
+    }),
+  }
+})
+
+describe('composable state isolation', () => {
   mockNuxtImport('useCounter', () => {
     return useCounterMock
   })
@@ -625,5 +675,94 @@ describe('watcher cleanup validation', () => {
     await nextTick()
 
     expect(watcherCallCount).toBe(1)
+  })
+
+  it('exposes an empty setupState for components without setup', async () => {
+    const wrapper = await mountSuspended(defineComponent({
+      render: () => h('h1', {}, 'Hello Nuxt!'),
+    }))
+
+    expect(wrapper.setupState).toEqual({})
+  })
+
+  it('can spy component setup state via setupState', async () => {
+    const wrapper = await mountSuspended(CustomRandom, {
+      spy: true,
+    })
+
+    vi.mocked(wrapper.setupState.getRandom).mockImplementation(() => 200)
+
+    await wrapper.find('#random').trigger('click')
+
+    expect(wrapper.setupState.getRandom).toHaveBeenCalled()
+    expect(wrapper.setupState.random).toHaveBeenCalledWith(200)
+    expect(wrapper.setupState.input.value).toBe(400)
+  })
+
+  it('can spy component exposed via setupState', async () => {
+    const wrapper = await mountSuspended(CustomRandom, {
+      spy: true,
+    })
+
+    vi.mocked(wrapper.setupState.getRandom2).mockImplementation(() => 200)
+
+    await wrapper.find('#random2').trigger('click')
+
+    expect(wrapper.setupState.getRandom2).toHaveBeenCalled()
+    expect(wrapper.setupState.random2).toHaveBeenCalledWith(200)
+    expect(wrapper.setupState.input.value).toBe(400)
+  })
+})
+
+describe('NuxtLink and RouterLink stubbing', () => {
+  it.each([
+    [{ NuxtLink: true }],
+    [['NuxtLink']],
+    [{ 'nuxt-link': true }],
+    [['nuxt-link']],
+  ])('stubs NuxtLink via global.stubs %o', async (stubs) => {
+    const wrapper = await mountSuspended(LinkTests, { global: { stubs } })
+    expect(wrapper.html()).toContain('<nuxt-link-stub to="/test"></nuxt-link-stub>')
+  })
+
+  it.for([
+    [{ NuxtLink: true }],
+    [['NuxtLink']],
+    [{ 'nuxt-link': true }],
+    [['nuxt-link']],
+  ])('stubs NuxtLink via config.global.stubs %o', async ([stubs], { onTestFinished }) => {
+    const originalStubs = config.global.stubs
+    onTestFinished(() => {
+      config.global.stubs = originalStubs
+    })
+    config.global.stubs = stubs as typeof config.global.stubs
+    const wrapper = await mountSuspended(LinkTests)
+    expect(wrapper.html()).toContain('<nuxt-link-stub to="/test"></nuxt-link-stub>')
+  })
+
+  it('uses stubbed RouterLink by default', async () => {
+    const wrapper = await mountSuspended(LinkTests, {
+      route: '/test',
+    })
+    expect(wrapper.find('a[href="/test"]').attributes('aria-current')).toBeUndefined()
+  })
+
+  it('uses real RouterLink when provided in global.components', async () => {
+    const wrapper = await mountSuspended(LinkTests, {
+      route: '/test',
+      global: {
+        components: { RouterLink: useNuxtApp().vueApp.component('RouterLink')! },
+      },
+    })
+    expect(wrapper.find('a[href="/test"]').attributes('aria-current')).toBeDefined()
+  })
+
+  it('uses custom RouterLink when provided in global.components', async () => {
+    const wrapper = await mountSuspended(LinkTests, {
+      global: {
+        components: { RouterLink: { template: '<span class="test-custom-link"><slot /></span>' } },
+      },
+    })
+    expect(wrapper.find('.test-custom-link').text()).toBe('Link with string to prop')
   })
 })

@@ -8,10 +8,10 @@
     "generate": "nuxt generate"
   },
   "devDependencies": {
-    "nuxt": "4.4.2"
+    "nuxt": "4.7.1"
   },
   "dependencies": {
-    "vue": "^3.5.32",
-    "vue-router": "^5.0.4"
+    "vue": "^3.5.47",
+    "vue-router": "^5.6.1"
   }
 }

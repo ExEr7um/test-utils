@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { Suspense } from 'vue'
+import { satisfies } from 'verkit/range'
+import { Suspense, version as vueVersion } from 'vue'
 import { mount } from '@vue/test-utils'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { NuxtErrorBoundary } from '#components'
@@ -217,7 +218,8 @@ describe('mountSuspended handle error', () => {
         },
       })
 
-      expect((await mountSuspended(TestComponent)).text()).toBe('hello')
+      // Vue >=3.5.45 renders nothing instead of the template when async setup rejects.
+      expect((await mountSuspended(TestComponent)).text()).toBe(satisfies(vueVersion, '>=3.5.45') ? '' : 'hello')
     })
 
     it('global errorHandler handle throws on async setup', async () => {
@@ -319,6 +321,77 @@ describe('mountSuspended handle error', () => {
       expect(
         consoleWarn.mock.calls.flat().map(String).join('\n'),
       ).not.toContain('[Vue warn]: Component is missing template or render function')
+    })
+
+    it('rejects even when onScopeDispose throws on failed mount', async () => {
+      const disposeFn = vi.fn(() => {
+        throw new Error('dispose error')
+      })
+
+      let inlineLinksDuringSetup: unknown
+      const TestComponent = defineComponent({
+        template: '<div></div>',
+        setup() {
+          inlineLinksDuringSetup = useNuxtApp()._inlineLinks
+          onScopeDispose(disposeFn)
+          throw new Error('setup error')
+        },
+      })
+
+      await expect(() => mountSuspended(TestComponent, { scoped: true })).rejects.toThrow('setup error')
+      expect(inlineLinksDuringSetup).toBe(false)
+      expect(disposeFn).toHaveBeenCalledTimes(1)
+      expect(useNuxtApp()._inlineLinks).not.toBe(false)
+    })
+
+    it('rethrows errors thrown by onScopeDispose during cleanup on next mount', async () => {
+      const disposeFn = vi.fn(() => {
+        throw new Error('dispose error')
+      })
+
+      const TestComponent = defineComponent({
+        template: '<div></div>',
+        setup() {
+          onScopeDispose(disposeFn)
+        },
+      })
+
+      await mountSuspended(TestComponent, { scoped: true })
+      expect(disposeFn).toHaveBeenCalledTimes(0)
+      expect(useNuxtApp()._inlineLinks).toBe(false)
+
+      await expect(() => mountSuspended(TestComponent)).rejects.toThrow('dispose error')
+      expect(disposeFn).toHaveBeenCalledTimes(1)
+      expect(useNuxtApp()._inlineLinks).not.toBe(false)
+    })
+
+    it('rethrows errors thrown by onScopeDispose on unmount', async () => {
+      const disposeFn = vi.fn(() => {
+        throw new Error('dispose error')
+      })
+
+      const TestComponent = defineComponent({
+        template: '<div></div>',
+        setup() {
+          onScopeDispose(disposeFn)
+        },
+      })
+
+      const first = await mountSuspended(TestComponent, { scoped: true })
+      expect(disposeFn).toHaveBeenCalledTimes(0)
+      expect(useNuxtApp()._inlineLinks).toBe(false)
+
+      expect(() => first.unmount()).toThrow('dispose error')
+      expect(disposeFn).toHaveBeenCalledTimes(1)
+      expect(useNuxtApp()._inlineLinks).not.toBe(false)
+
+      const second = await mountSuspended(TestComponent)
+      expect(disposeFn).toHaveBeenCalledTimes(1)
+      expect(useNuxtApp()._inlineLinks).toBe(false)
+
+      expect(() => second.unmount()).toThrow('dispose error')
+      expect(disposeFn).toHaveBeenCalledTimes(2)
+      expect(useNuxtApp()._inlineLinks).not.toBe(false)
     })
   })
 })

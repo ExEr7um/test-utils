@@ -7,19 +7,25 @@
     "dev": "nuxt dev",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
-    "dev:prepare": "nuxt prepare app1 && nuxt prepare app2",
+    "dev:prepare": "pnpm run '/dev:prepare:.*/'",
+    "dev:prepare:app1": "nuxt prepare app1",
+    "dev:prepare:app2": "nuxt prepare app2",
+    "dev:prepare:app3": "nuxt prepare app3",
+    "dev:prepare:app4": "nuxt prepare app4",
+    "dev:prepare:app5": "nuxt prepare app5",
     "postinstall": "pnpm dev:prepare",
     "test": "vitest run"
   },
   "dependencies": {
-    "nuxt": "^4.4.2"
+    "nuxt": "^4.7.1"
   },
   "devDependencies": {
     "@nuxt/test-utils": "latest",
-    "@nuxt/ui": "4.6.0",
-    "happy-dom": "20.8.9",
-    "playwright-core": "1.59.1",
-    "typescript": "6.0.2",
-    "vitest": "4.1.2"
+    "@nuxt/ui": "4.13.1",
+    "@vitest/browser-playwright": "5.1.2",
+    "happy-dom": "21.0.4",
+    "playwright-core": "1.65.2",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
   }
 }

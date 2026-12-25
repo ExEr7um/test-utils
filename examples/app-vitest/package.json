@@ -8,18 +8,18 @@
     "generate": "nuxt generate",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
-    "test": "vitest run"
+    "test": "vitest run && vitest run --config vitest.app.config.ts"
   },
   "dependencies": {
-    "nuxt": "^4.4.2"
+    "nuxt": "^4.7.1"
   },
   "devDependencies": {
     "@nuxt/test-utils": "latest",
-    "@vue/test-utils": "2.4.6",
-    "happy-dom": "20.8.9",
-    "playwright-core": "1.59.1",
-    "tinyglobby": "0.2.16",
-    "typescript": "6.0.2",
-    "vitest": "4.1.2"
+    "@vue/test-utils": "2.6.0",
+    "happy-dom": "21.0.4",
+    "playwright-core": "1.65.2",
+    "tinyglobby": "0.2.17",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
   }
 }

@@ -1,0 +1,24 @@
+{
+  "name": "example-nitro-vite-env",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "nuxt build",
+    "dev": "nuxt dev",
+    "generate": "nuxt generate",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "nitro": "3.0.261221-rc",
+    "nuxt": "^5.0.0-alpha.1"
+  },
+  "devDependencies": {
+    "@nuxt/test-utils": "latest",
+    "@vue/test-utils": "2.6.0",
+    "happy-dom": "21.0.4",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

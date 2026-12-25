@@ -1,14 +1,13 @@
 import { createFetch } from 'ofetch'
 import { joinURL } from 'ufo'
-import { defineEventHandler } from './h3'
+import { defineEventHandler } from './h3.ts'
 import { createRouter as createRadixRouter, exportMatcher, toRouteMatcher } from 'radix3'
-import type { NuxtWindow } from '../../vitest-environment'
-import type { NuxtEnvironmentOptions } from '../../config'
-import { createFetchForH3V1 } from './h3-v1'
-import { createFetchForH3V2 } from './h3-v2'
+import type { NuxtWindow } from '../../vitest-environment.ts'
+import type { NuxtEnvironmentResolvedOptions } from '../../config.ts'
+import { createFetchForH3V1 } from './h3-v1.ts'
+import { createFetchForH3V2 } from './h3-v2.ts'
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function setupWindow(win: NuxtWindow, environmentOptions: { nuxt: NuxtEnvironmentOptions, nuxtRuntimeConfig?: Record<string, any>, nuxtRouteRules?: Record<string, any> }) {
+export async function setupWindow(win: NuxtWindow, environmentOptions: NuxtEnvironmentResolvedOptions) {
   win.__NUXT_VITEST_ENVIRONMENT__ = true
   win.__NUXT__ = {
     serverRendered: false,
@@ -29,27 +28,13 @@ export async function setupWindow(win: NuxtWindow, environmentOptions: { nuxt: N
     return consoleInfo(...args)
   }
 
-  const app = win.document.createElement('div')
-  // this is a workaround for a happy-dom bug with ids beginning with _
-  app.id = environmentOptions.nuxt.rootId || 'nuxt-test'
-  win.document.body.appendChild(app)
+  const appConfig = environmentOptions.nuxtAppConfig
 
-  if (!win.fetch || !('Request' in win)) {
-    await import('node-fetch-native/polyfill')
-    // @ts-expect-error fetch polyfill
-    win.URLSearchParams = globalThis.URLSearchParams
-    // @ts-expect-error fetch polyfill
-    win.Request ??= class Request extends globalThis.Request {
-      constructor(input: RequestInfo, init?: RequestInit) {
-        if (typeof input === 'string') {
-          super(new URL(input, win.location.origin), init)
-        }
-        else {
-          super(input, init)
-        }
-      }
-    }
-  }
+  createElementAndAppend(win, appConfig?.rootTag || 'div', {
+    ...appConfig?.rootAttrs,
+    id: environmentOptions.nuxt.rootId || appConfig?.rootAttrs?.id || 'nuxt-test',
+  })
+  createElementAndAppend(win, appConfig?.teleportTag || 'div', appConfig?.teleportAttrs || { id: 'teleports' })
 
   const res = environmentOptions.nuxt.h3Version === 2
     ? await createFetchForH3V2()
@@ -58,7 +43,7 @@ export async function setupWindow(win: NuxtWindow, environmentOptions: { nuxt: N
   win.fetch = res.fetch
 
   // @ts-expect-error fetch types differ slightly
-  win.$fetch = createFetch({ fetch: win.fetch, Headers: win.Headers })
+  win.$fetch = createFetch({ fetch: (...args) => globalThis.fetch(...args), Headers: win.Headers })
 
   win.__registry = res.registry
   win.__app = res.h3App
@@ -102,4 +87,23 @@ export async function setupWindow(win: NuxtWindow, environmentOptions: { nuxt: N
   return () => {
     console.info = consoleInfo
   }
+}
+
+function createElementAndAppend(
+  win: NuxtWindow,
+  tag: string,
+  attrs: NonNullable<NuxtEnvironmentResolvedOptions['nuxtAppConfig']>['rootAttrs'],
+) {
+  if (attrs?.id && win.document.getElementById(attrs.id)) {
+    return
+  }
+
+  const element = win.document.createElement(tag)
+  for (const [key, value] of Object.entries(attrs ?? {})) {
+    if (value !== false && value != null) {
+      element.setAttribute(key, value === true ? '' : String(value))
+    }
+  }
+
+  win.document.body.appendChild(element)
 }
